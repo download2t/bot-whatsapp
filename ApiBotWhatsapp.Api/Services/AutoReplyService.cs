@@ -207,7 +207,18 @@ public class AutoReplyService(
             var rule = matchedRule.FirstOrDefault(item => IsRuleActive(currentTime, item) && IsAudienceEligible(item, matchedContact));
             if (rule is null)
             {
-                return new WhatsAppWebhookResponse(false, "No active schedule rule for current time.", null);
+                // Say WHICH gate refused, so the bridge log (which prints this status) is enough
+                // to tell "no rule" from "wrong hour" from "sender not in Contatos" without
+                // having to guess. Local time is shown next to UTC so a wrong timezone is obvious.
+                var activeNow = matchedRule.Where(item => IsRuleActive(currentTime, item)).ToList();
+                var reason = matchedRule.Count == 0
+                    ? "no enabled rule for this user"
+                    : activeNow.Count == 0
+                        ? $"outside the hours of every enabled rule (local {currentTime:ddd HH:mm}, UTC {DateTime.UtcNow:HH:mm})"
+                        : $"rule is active ({currentTime:ddd HH:mm}) but sender not eligible for its audience (registered contact found: {(matchedContact is not null ? "yes" : "no")}, phone core {phoneCore})";
+
+                logger.LogInformation("AutoReply: skipped for OwnerUserId={OwnerUserId} Phone={Phone} — {Reason}.", ownerUserId, normalizedPhone, reason);
+                return new WhatsAppWebhookResponse(false, $"No active schedule rule for current time: {reason}.", null);
             }
 
             // Resolve which registered país the sender belongs to, by DDI prefix of the real
